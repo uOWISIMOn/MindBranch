@@ -1,17 +1,21 @@
 {
   "compilerOptions": {
-    "target": "ES6",
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
-    "lib": ["DOM", "ES2020"],
-    "moduleResolution": "node",
-    "strict": false,
-    "noEmitOnError": true,
-    "inlineSourceMap": true,
-    "inlineSources": true,
-    "rootDir": "./",
-    "outDir": "./",
-    "types": ["obsidian"]
+    "moduleResolution": "Bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "types": ["vite/client", "node"]
   },
-  "include": ["main.ts", "globals.d.ts"],
-  "exclude": ["node_modules"]
+  "include": ["src", "vite.config.ts"]
 }

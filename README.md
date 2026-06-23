@@ -1,132 +1,111 @@
-Auto ChatGPT Canvas for Obsidian
--
-本插件通过监听你在 ChatGPT 网页中使用“询问 ChatGPT”（Ask ChatGPT）按钮的行为，自动记录引用链并构建可视化的思维脑图。  
-A lightweight Obsidian plugin that embeds ChatGPT inside Obsidian, tracks Ask ChatGPT interactions, and automatically generates a Canvas mind-map representing parent–child relationships across your ChatGPT conversation.
+# MindBranch
 
-<br>
-  
-✨ Features / 特性
--
--📌 Integrated ChatGPT browser inside the right sidebar
+MindBranch 是一个本地优先的 AI 阅读与分支对话工作区。它通过 OpenAI Responses API 提供流式回答，让用户在长回答中直接选择文本、记录批注，并把批注立即或分组处理为可继续追问的子会话。
 
--🔗 Automatic relationship detection when you select text and click “Ask ChatGPT”
+## MVP 功能
 
--🧠 Auto-generated Canvas mind-map showing conversation structure
+- 多会话与流式回答
+- 回答右侧保留完整目录；分支导航目录由 AI 精简并持久化缓存
+- 新内容只在目录显示未读高亮，阅读扫过后自动取消，不强制滚动页面
+- 选择回答文字后创建批注
+- `记住`、`不懂`、`质疑`、`关联` 四种可多选标签
+- 可只保存纯高亮，也可输入自由批注
+- 批注显示在对应回答右侧
+- 红、橙、黄、绿、蓝五个显式处理组；蓝色后再次点击回到未分组
+- 立即处理提供 3 秒撤回窗口，生成中可以停止
+- 批注回答默认短回答，也可选择中回答或长回答
+- 同组批注合并生成一条子会话，不同颜色分别生成
+- 主工作区与子会话在桌面端左右并排，并采用相同的对话、目录和批注结构
+- 每个主/子窗口独立保存阅读位置；目录和批注列表也各自独立滚动
+- 子回答的问题右侧显示其来源批注，可点击返回主回答原位置
+- Markdown、HTML 与 KaTeX 数学公式渲染
+- 会话分支树与回答目录联动
+- 已完成会话移入回收站，可恢复
+- 所有业务数据持久化为 CSV
 
--🗂️ Automatically creates a ChatGPT Logs folder for session data
+关键词足迹网络暂不属于当前 MVP。
 
-New Feature:
-Support for Alt-clicking Canvas nodes to jump directly to the corresponding message position in the ChatGPT webpage conversation.
+## 环境要求
 
-<br>
+- Node.js 22 或更高版本
+- npm 10 或更高版本
+- OpenAI API Key；只体验流程时可使用模拟模式
 
-📘 How to Use / 使用方法
--
+Windows PowerShell 如果禁止执行 `npm.ps1`，请使用本文中的 `npm.cmd`。
 
-1. Download  
-Go to Releases and download the latest code.zip.
+## 启动
 
-2. Install  
-Unzip it into your vault:
-Vault/.obsidian/plugins/Auto-ChatGPT-Canvas-for-Obsidian/
-
-3. Enable the plugin  
-  a. Open the vault in Obsidian
-  b. Go to Settings → Community plugins
-  c. Turn off Safe mode
-  d. Click Refresh and enable the plugin
-
-4. Open ChatGPT in sidebar  
-Press Ctrl + P, type GPT, then select:  
-Open ChatGPT in right sidebar  
-
-5. Check logs  
-A folder [ChatGPT Logs] will appear on the left.
-
-6. Use normally  
-Select text → click the quote button (Ask ChatGPT).  
-The plugin will detect the parent–child link and update the Canvas graph.
-
-<br>
-
-1. 下载  
-在 Releases 下载最新的 code.zip。
-
-2. 安装  
-解压到你的库目录：  
-库目录/.obsidian/plugins/Auto-ChatGPT-Canvas-for-Obsidian/
-
-3. 启用插件  
-a. 打开对应 vault  
-b. 前往 设置 → 第三方插件  
-c. 关闭 安全模式  
-d. 点击 刷新 并启用插件  
-
-4. 打开 ChatGPT 浏览器  
-按 Ctrl + P，输入 GPT，选择：  
-Open ChatGPT in right sidebar
-
-5. 查看日志文件夹  
-左侧将自动生成 ChatGPT Logs 文件夹。
-
-6. 正常使用 ChatGPT  
-选中文本 → 点击文本上方的引号按钮（Ask ChatGPT），即可自动建立边关系并更新 Canvas 思维脑图。
-
-<br>
-
-📁 Project Structure / 项目结构
--
-```md
-Auto-ChatGPT-Canvas-for-Obsidian/
-├── main.ts              # Core logic: message capture, Canvas mapping, orchestration
-├── inject.js            # DOM hooks injected into ChatGPT tab
-├── main.js              # Compiled output (generated)
-├── manifest.json        # Plugin metadata
-├── data.json            # Sample session data for debugging
-├── styles.css           # UI adjustments for Obsidian
-├── esbuild.config.mjs   # Build system config
-├── tsconfig.json        # TypeScript config
-└── node_modules/        # Dependencies
-```
-🛠️ Development & Build / 开发与构建
--
-Setup
-1. Copy the code file into:  
-Vault/.obsidian/plugins/folder  
-2. Install Node.js : <https://nodejs.org/en>  
-3. intall node_modules:
-```bash
-npm install
+```powershell
+npm.cmd install
+Copy-Item .env.example .env
 ```
 
-4. Development (auto-rebuild)
-```bash
-npm run dev
+编辑 `.env`：
+
+```dotenv
+OPENAI_API_KEY=你的_API_Key
+OPENAI_MODEL=gpt-5.5
+OPENAI_OUTLINE_MODEL=gpt-5.4-mini
+OPENAI_MOCK=false
+ANNOTATION_DELAY_MS=3000
 ```
-5. Reload plugins in Settings → Community plugins.  
 
-🤝 Contributing / 贡献指南
--
+没有 API Key 时可以设置：
 
-Contributions are welcome!  
+```dotenv
+OPENAI_MOCK=true
+```
 
-Use short, conventional commits (e.g., feat:, fix:, refactor:)  
+启动开发环境：
 
-Include screenshots for UI or Canvas-related changes  
+```powershell
+npm.cmd run dev
+```
 
-Follow project coding conventions (TypeScript, 2-space indent, camelCase, etc.)  
+浏览器访问 <http://localhost:5173>。Vite 提供前端热更新，本地 API 服务运行在 <http://127.0.0.1:8787>。
 
-PRs should explain motivation, testing method, and steps to reproduce issues  
+## 构建与验证
 
+```powershell
+npm.cmd run test
+npm.cmd run build
+npm.cmd audit
+```
 
-⚠️ Known Issues / 已知问题
--
-Relationship creation may occasionally fail.  
-边关系创立有时会失败。
+构建后运行：
 
-📜 Disclaimer / 声明
--
-This project contains code and logic originally generated using OpenAI Codex, and later manually reviewed, modified, and extended.  
-本项目代码最初由 OpenAI Codex 生成，并在后续经过人工检查与扩展。
+```powershell
+npm.cmd start
+```
 
-Use at your own risk. For research and experimentation purposes only.
+访问 <http://127.0.0.1:8787>。
+
+## CSV 数据
+
+应用首次启动时在 `data/` 创建：
+
+- `conversations.csv`：根会话、子会话、父级锚点和回收站状态
+- `messages.csv`：用户与 AI 消息
+- `annotations.csv`：选区、上下文、标签、颜色组和处理状态
+- `annotation_jobs.csv`：批注处理任务和取消状态
+- `job_annotations.csv`：任务与批注的多对多关系
+- `compact_outlines.csv`：AI 精简后的分支目录缓存
+
+CSV 写入使用跨进程文件锁、唯一临时文件、Windows 占用重试和复制回退，并在写入前生成 `.bak` 备份。`.env`、运行数据和备份默认不会提交到 Git。
+
+## 取消语义
+
+- `queued`：API 尚未调用，可以撤回。
+- `running`：终止流式请求，已经生成的部分可作为未完成子会话保留。
+- `completed`：不能撤销 API 处理，只能把会话移入回收站。
+
+## 项目结构
+
+```text
+src/
+  client/       React 阅读、批注和分支工作区
+  server/       Fastify、本地 CSV 和 OpenAI 集成
+  shared/       前后端共享领域类型
+```
+
+OpenAI API Key 只由本地 Node 服务读取，不会返回浏览器。

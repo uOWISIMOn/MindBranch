@@ -1,26 +1,8 @@
-# Dependencies
 node_modules/
-
-# Build artifacts
-main.js
-*.map
-
-# Local environment / secrets
+dist/
 .env
-.env.*
-*.pem
-*.key
-*.crt
-*.p12
-*.pfx
-
-# Runtime logs and captured ChatGPT data
-ChatGPT Logs/
-data.json
+data/*.csv
+data/*.bak
+data/*.tmp
+coverage/
 *.log
-
-# OS and editor files
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
