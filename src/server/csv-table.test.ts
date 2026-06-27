@@ -29,6 +29,9 @@ describe("CsvTable", () => {
     expect(await table.all()).toEqual([
       { id: "1", content: "第一行,包含逗号\n第二行 \"引用\"" },
     ]);
+    const callerCopy = await table.all();
+    callerCopy[0].content = "mutated outside the table";
+    expect((await table.all())[0].content).not.toBe("mutated outside the table");
     expect(await readFile(file, "utf8")).toContain('"第一行,包含逗号');
   });
 

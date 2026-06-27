@@ -18,11 +18,32 @@ import { CsvStore } from "./store";
 
 const tags = ["remember", "confused", "challenge", "related"] as const;
 const colors = ["red", "orange", "yellow", "green", "blue"] as const;
-const createConversationBody = z.object({ title: z.string().max(80).optional() });
+const idParams = z.object({ id: z.string().uuid() });
+const parseId = (params: unknown): string => idParams.parse(params).id;
+const projectQuery = z.object({ projectId: z.string().uuid().optional() });
+const createConversationBody = z.object({
+  title: z.string().max(80).optional(), projectId: z.string().uuid().optional(),
+  origin: z.enum(["root", "annotation"]).optional(), sourceNotebookId: z.string().uuid().nullable().optional(),
+});
+const projectBody = z.object({ name: z.string().trim().min(1).max(80) });
+const homeSettingsBody = z.object({
+  title: z.string().trim().min(1).max(160), description: z.string().trim().max(500),
+});
+const notebookBody = z.object({ projectId: z.string().uuid(), title: z.string().trim().min(1).max(120).optional() });
+const notebookPatch = z.object({ title: z.string().trim().min(1).max(120).optional(), content: z.string().max(1_000_000).optional() });
+const notebookAnnotationBody = z.object({
+  exactQuote: z.string().min(1), prefix: z.string(), suffix: z.string(),
+  startOffset: z.number().int().nonnegative(), endOffset: z.number().int().positive(),
+  tags: z.array(z.enum(tags)).default([]), note: z.string().max(10_000).default(""),
+});
+const notebookAnnotationPatch = z.object({
+  groupColor: z.enum(colors).nullable().optional(), included: z.boolean().optional(),
+  status: z.enum(["pending", "processed"]).optional(), processedAnswer: z.string().max(1_000_000).optional(),
+});
 const chatBody = z.object({
   conversationId: z.string().uuid(),
   message: z.string().trim().min(1).max(100_000),
-  answerLength: z.enum(["short", "long"]).default("short"),
+  answerLength: z.enum(["short", "medium", "long"]).default("short"),
 });
 const annotationBody = z.object({
   conversationId: z.string().uuid(),
@@ -63,18 +84,6 @@ const tagLabels: Record<AnnotationTag, string> = {
   related: "关联：分析批注中提到的概念联系",
 };
 
-function waitForDelay(delayMs: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(resolve, delayMs);
-    const abort = () => {
-      clearTimeout(timer);
-      reject(new DOMException("Job cancelled", "AbortError"));
-    };
-    if (signal.aborted) abort();
-    else signal.addEventListener("abort", abort, { once: true });
-  });
-}
-
 function isAbort(error: unknown): boolean {
   return error instanceof Error && (error.name === "AbortError" || /aborted|cancelled/i.test(error.message));
 }
@@ -85,10 +94,12 @@ function buildAnnotationPrompt(annotations: Annotation[], answerLength: AnswerLe
       ? annotation.tags.map((tag) => tagLabels[tag]).join("；")
       : "根据批注内容回应；如果没有批注文字，就解释和延伸所选原文";
     return [
+      `<!--MB_ANNOTATION_START:${annotation.id}-->`,
       `### 批注 ${index + 1}`,
       `原文：${annotation.exactQuote}`,
       `处理意图：${intentions}`,
       annotation.note ? `我的想法：${annotation.note}` : "",
+      `<!--MB_ANNOTATION_END:${annotation.id}-->`,
     ].filter(Boolean).join("\n");
   });
   return [
@@ -99,8 +110,24 @@ function buildAnnotationPrompt(annotations: Annotation[], answerLength: AnswerLe
       : answerLength === "medium"
         ? "中等回答：给出必要解释和例子，通常控制在 700 至 1200 个中文字符。"
         : "长回答：完整展开前提、推理、例子和边界，不为压缩篇幅省略关键内容。",
+    "重要：请逐项回答。每项回答必须完整放在该批注对应的 <!--MB_ANNOTATION_START:id--> 与 <!--MB_ANNOTATION_END:id--> 之间，标记必须原样保留且不要放入代码块。",
     ...blocks,
   ].join("\n\n");
+}
+
+function extractAnnotationAnswers(text: string, annotations: Annotation[]): Map<string, string> {
+  const answers = new Map<string, string>();
+  for (const annotation of annotations) {
+    const start = `<!--MB_ANNOTATION_START:${annotation.id}-->`;
+    const end = `<!--MB_ANNOTATION_END:${annotation.id}-->`;
+    const startIndex = text.indexOf(start);
+    const endIndex = startIndex >= 0 ? text.indexOf(end, startIndex + start.length) : -1;
+    const extracted = startIndex >= 0 && endIndex >= 0
+      ? text.slice(startIndex + start.length, endIndex).trim()
+      : text.trim();
+    answers.set(annotation.id, extracted);
+  }
+  return answers;
 }
 
 function branchTitle(annotations: Annotation[]): string {
@@ -111,6 +138,14 @@ function branchTitle(annotations: Annotation[]): string {
 
 export async function buildApp(config: AppConfig) {
   const app = Fastify({ logger: true });
+  app.setErrorHandler((error, request, reply) => {
+    if (error instanceof z.ZodError) {
+      return reply.code(400).send({ message: "Invalid request", issues: error.issues });
+    }
+    request.log.error(error);
+    const typedError = error as { statusCode?: number; message?: string };
+    return reply.code(typedError.statusCode || 500).send({ message: typedError.message || "Internal server error" });
+  });
   const store = new CsvStore(config.dataDir);
   const ai = new OpenAiService(config);
   const activeJobs = new Map<string, AbortController>();
@@ -124,50 +159,118 @@ export async function buildApp(config: AppConfig) {
     chatModel: config.chatModel,
   }));
 
-  app.get("/api/conversations", async () => store.listConversations());
+  app.get("/api/projects", async () => store.listProjects());
+  app.get("/api/home-settings", async () => store.getHomeSettings());
+  app.patch("/api/home-settings", async (request) => store.updateHomeSettings(homeSettingsBody.parse(request.body)));
+
+  app.post("/api/projects", async (request, reply) => {
+    const body = projectBody.parse(request.body);
+    const project = await store.createProject(body.name);
+    await store.createConversation({ model: config.chatModel, projectId: project.id });
+    return reply.code(201).send(project);
+  });
+
+  app.delete("/api/projects/:id", async (request, reply) => {
+    const id = parseId(request.params);
+    if (!(await store.deleteProject(id))) return reply.code(404).send({ message: "Project not found" });
+    return reply.code(204).send();
+  });
+
+  app.get("/api/projects/:id/notebooks", async (request, reply) => {
+    const id = parseId(request.params);
+    if (!(await store.getProject(id))) return reply.code(404).send({ message: "Project not found" });
+    return store.listNotebooks(id);
+  });
+
+  app.post("/api/notebooks", async (request, reply) => {
+    const body = notebookBody.parse(request.body);
+    if (!(await store.getProject(body.projectId))) return reply.code(404).send({ message: "Project not found" });
+    return reply.code(201).send(await store.createNotebook(body.projectId, body.title));
+  });
+
+  app.patch("/api/notebooks/:id", async (request, reply) => {
+    const id = parseId(request.params);
+    const body = notebookPatch.parse(request.body);
+    try { return await store.updateNotebook(id, body); }
+    catch { return reply.code(404).send({ message: "Notebook not found" }); }
+  });
+
+  app.get("/api/notebooks/:id/annotations", async (request, reply) => {
+    const id = parseId(request.params);
+    if (!(await store.getNotebook(id))) return reply.code(404).send({ message: "Notebook not found" });
+    return store.listNotebookAnnotations(id);
+  });
+
+  app.post("/api/notebooks/:id/annotations", async (request, reply) => {
+    const id = parseId(request.params);
+    const notebook = await store.getNotebook(id);
+    if (!notebook) return reply.code(404).send({ message: "Notebook not found" });
+    const body = notebookAnnotationBody.parse(request.body);
+    if (body.endOffset <= body.startOffset) return reply.code(400).send({ message: "Invalid annotation range" });
+    return reply.code(201).send(await store.createNotebookAnnotation({ notebookId: id, ...body }));
+  });
+
+  app.patch("/api/notebook-annotations/:id", async (request, reply) => {
+    const id = parseId(request.params);
+    const body = notebookAnnotationPatch.parse(request.body);
+    try { return await store.updateNotebookAnnotation(id, body); }
+    catch { return reply.code(404).send({ message: "Notebook annotation not found" }); }
+  });
+
+  app.get("/api/conversations", async (request) => {
+    const { projectId } = projectQuery.parse(request.query);
+    return store.listConversations(false, projectId);
+  });
   app.get("/api/conversations/roots", async () => store.listRootConversations());
-  app.get("/api/conversations/trash", async () => store.listTrash());
+  app.get("/api/conversations/trash", async (request) => {
+    const { projectId } = projectQuery.parse(request.query);
+    return store.listTrash(projectId);
+  });
 
   app.get("/api/conversations/:id/children", async (request) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     return store.listChildConversations(id);
   });
 
   app.post("/api/conversations", async (request, reply) => {
     const body = createConversationBody.parse(request.body || {});
-    const conversation = await store.createConversation({ model: config.chatModel, title: body.title });
+    if (body.projectId && !(await store.getProject(body.projectId))) return reply.code(404).send({ message: "Project not found" });
+    const conversation = await store.createConversation({
+      model: config.chatModel, title: body.title, projectId: body.projectId,
+      origin: body.origin, sourceNotebookId: body.sourceNotebookId,
+    });
     return reply.code(201).send(conversation);
   });
 
   app.post("/api/conversations/:id/trash", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     if (!(await store.getConversation(id))) return reply.code(404).send({ message: "Conversation not found" });
     await store.setConversationTrashed(id, true);
     return reply.code(204).send();
   });
 
   app.post("/api/conversations/:id/restore", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     if (!(await store.getConversation(id))) return reply.code(404).send({ message: "Conversation not found" });
     await store.setConversationTrashed(id, false);
     return reply.code(204).send();
   });
 
   app.get("/api/conversations/:id/messages", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     const conversation = await store.getConversation(id);
     if (!conversation) return reply.code(404).send({ message: "Conversation not found" });
     return store.listMessages(id);
   });
 
   app.get("/api/conversations/:id/annotations", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     if (!(await store.getConversation(id))) return reply.code(404).send({ message: "Conversation not found" });
     return store.listAnnotations(id);
   });
 
   app.get("/api/conversations/:id/source-annotations", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     if (!(await store.getConversation(id))) return reply.code(404).send({ message: "Conversation not found" });
     return store.listSourceAnnotations(id);
   });
@@ -208,7 +311,7 @@ export async function buildApp(config: AppConfig) {
   });
 
   app.patch("/api/annotations/:id", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     const body = annotationPatch.parse(request.body);
     try {
       return await store.updateAnnotation(id, body);
@@ -289,6 +392,7 @@ export async function buildApp(config: AppConfig) {
     const child = await store.createConversation({
       model: config.chatModel,
       title: branchTitle(annotations),
+      origin: "annotation",
       parentConversationId: first.conversationId,
       parentMessageId: first.messageId,
     });
@@ -319,7 +423,6 @@ export async function buildApp(config: AppConfig) {
 
     let partial = "";
     try {
-      await waitForDelay(config.annotationDelayMs, controller.signal);
       job = await store.updateJob(job.id, { status: "running", startedAt: new Date().toISOString() });
       await store.setAnnotationsStatus(body.annotationIds, "running");
       send({ type: "job_started", job });
@@ -336,7 +439,7 @@ export async function buildApp(config: AppConfig) {
       }
       const answer = await store.appendMessage(child.id, "assistant", result.value.text, result.value.responseId);
       await store.updateConversation(child.id, { lastResponseId: result.value.responseId });
-      await store.setAnnotationsStatus(body.annotationIds, "completed");
+      await store.setAnnotationProcessedAnswers(extractAnnotationAnswers(result.value.text, annotations));
       job = await store.updateJob(job.id, { status: "completed", completedAt: new Date().toISOString() });
       send({ type: "assistant_done", message: answer, childConversationId: child.id });
       send({ type: "done", job });
@@ -368,7 +471,7 @@ export async function buildApp(config: AppConfig) {
   });
 
   app.post("/api/annotation-jobs/:id/cancel", async (request, reply) => {
-    const { id } = request.params as { id: string };
+    const id = parseId(request.params);
     const job = await store.getJob(id);
     if (!job) return reply.code(404).send({ message: "Annotation job not found" });
     if (job.status === "completed" || job.status === "cancelled" || job.status === "failed") return job;

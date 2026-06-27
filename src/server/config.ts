@@ -13,7 +13,6 @@ export interface AppConfig {
   chatModel: string;
   outlineModel: string;
   mockMode: boolean;
-  annotationDelayMs: number;
 }
 
 export function loadConfig(): AppConfig {
@@ -25,6 +24,5 @@ export function loadConfig(): AppConfig {
     chatModel: process.env.OPENAI_MODEL || "gpt-5.5",
     outlineModel: process.env.OPENAI_OUTLINE_MODEL || "gpt-5.4-mini",
     mockMode: boolFromEnv(process.env.OPENAI_MOCK),
-    annotationDelayMs: Number(process.env.ANNOTATION_DELAY_MS || 3000),
   };
 }
