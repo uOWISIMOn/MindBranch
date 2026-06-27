@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import OpenAI from "openai";
+import type { ResponseInput } from "openai/resources/responses/responses";
 import { z } from "zod";
-import type { CompactOutlineItem, Message, OutlineItem } from "../shared/domain";
+import type { AnswerLength, CompactOutlineItem, Message, OutlineItem } from "../shared/domain";
 import type { AppConfig } from "./config";
 
 export interface ChatCompletionResult {
@@ -55,7 +56,7 @@ export class OpenAiService {
     messages: Message[],
     previousResponseId: string | null,
     signal?: AbortSignal,
-    answerLength: "short" | "long" = "long",
+    answerLength: AnswerLength = "long",
   ): AsyncGenerator<string, ChatCompletionResult> {
     const latestUser = [...messages].reverse().find((message) => message.role === "user");
     if (!latestUser) throw new Error("No user message found");
@@ -78,7 +79,7 @@ export class OpenAiService {
 
     if (!this.client) throw new Error("OPENAI_API_KEY 尚未配置");
 
-    const input = previousResponseId
+    const input: string | ResponseInput = previousResponseId
       ? latestUser.content
       : messages.map((message) => ({ role: message.role, content: message.content }));
 
@@ -94,9 +95,11 @@ export class OpenAiService {
         "不要声称已经执行未实际执行的操作。",
         answerLength === "short"
           ? "用户选择了短回答：直接给出结论和最必要的依据，通常控制在 150 至 300 个中文字符；除非问题本身要求，否则不要展开背景、延伸阅读或多余示例。"
-          : "用户选择了长回答：完整说明关键前提、推理、例子和适用边界；内容应有实质信息，不要为篇幅重复。",
+          : answerLength === "medium"
+            ? "用户选择了中回答：解释核心概念和必要依据，并补充一个有帮助的例子或边界，保持适中篇幅。"
+            : "用户选择了长回答：完整说明关键前提、推理、例子和适用边界；内容应有实质信息，不要为篇幅重复。",
       ].join("\n"),
-      input: input as never,
+      input,
       previous_response_id: previousResponseId || undefined,
       reasoning: { effort: "medium" },
       stream: true,

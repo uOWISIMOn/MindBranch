@@ -5,6 +5,45 @@ export type AnnotationStatus = "saved" | "queued" | "running" | "completed" | "c
 export type JobStatus = "queued" | "running" | "completed" | "cancelled" | "failed";
 export type AnswerLength = "short" | "medium" | "long";
 
+export interface Project {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HomeSettings {
+  title: string;
+  description: string;
+}
+
+export interface Notebook {
+  id: string;
+  projectId: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NotebookAnnotation {
+  id: string;
+  notebookId: string;
+  exactQuote: string;
+  prefix: string;
+  suffix: string;
+  startOffset: number;
+  endOffset: number;
+  tags: AnnotationTag[];
+  note: string;
+  groupColor: GroupColor;
+  included: boolean;
+  status: "pending" | "processed";
+  processedAnswer: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Conversation {
   id: string;
   title: string;
@@ -15,6 +54,8 @@ export interface Conversation {
   parentConversationId: string | null;
   parentMessageId: string | null;
   trashedAt: string | null;
+  origin: "root" | "annotation";
+  sourceNotebookId: string | null;
 }
 
 export interface Message {
@@ -41,6 +82,7 @@ export interface Annotation {
   groupColor: GroupColor;
   included: boolean;
   status: AnnotationStatus;
+  processedAnswer: string;
   createdAt: string;
   updatedAt: string;
 }

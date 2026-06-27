@@ -8,8 +8,12 @@ import type {
   CompactOutlineItem,
   GroupColor,
   HealthStatus,
+  HomeSettings,
   Message,
+  Notebook,
+  NotebookAnnotation,
   OutlineItem,
+  Project,
 } from "../shared/domain";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -27,14 +31,33 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => request<HealthStatus>("/api/health"),
-  conversations: () => request<Conversation[]>("/api/conversations"),
+  projects: () => request<Project[]>("/api/projects"),
+  homeSettings: () => request<HomeSettings>("/api/home-settings"),
+  updateHomeSettings: (settings: HomeSettings) => request<HomeSettings>("/api/home-settings", {
+    method: "PATCH", body: JSON.stringify(settings),
+  }),
+  createProject: (name: string) => request<Project>("/api/projects", {
+    method: "POST", body: JSON.stringify({ name }),
+  }),
+  deleteProject: (projectId: string) => request<void>(`/api/projects/${projectId}`, { method: "DELETE" }),
+  notebooks: (projectId: string) => request<Notebook[]>(`/api/projects/${projectId}/notebooks`),
+  createNotebook: (projectId: string, title?: string) => request<Notebook>("/api/notebooks", {
+    method: "POST", body: JSON.stringify({ projectId, title }),
+  }),
+  updateNotebook: (notebookId: string, patch: Partial<Pick<Notebook, "title" | "content">>) =>
+    request<Notebook>(`/api/notebooks/${notebookId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  notebookAnnotations: (notebookId: string) =>
+    request<NotebookAnnotation[]>(`/api/notebooks/${notebookId}/annotations`),
+  createNotebookAnnotation: (notebookId: string, input: Omit<NotebookAnnotation, "id" | "notebookId" | "groupColor" | "included" | "status" | "processedAnswer" | "createdAt" | "updatedAt">) =>
+    request<NotebookAnnotation>(`/api/notebooks/${notebookId}/annotations`, { method: "POST", body: JSON.stringify(input) }),
+  updateNotebookAnnotation: (annotationId: string, patch: Partial<Pick<NotebookAnnotation, "groupColor" | "included" | "status" | "processedAnswer">>) =>
+    request<NotebookAnnotation>(`/api/notebook-annotations/${annotationId}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  conversations: (projectId?: string) => request<Conversation[]>(`/api/conversations${projectId ? `?projectId=${projectId}` : ""}`),
   roots: () => request<Conversation[]>("/api/conversations/roots"),
-  trash: () => request<Conversation[]>("/api/conversations/trash"),
-  children: (conversationId: string) =>
-    request<Conversation[]>(`/api/conversations/${conversationId}/children`),
-  createConversation: () => request<Conversation>("/api/conversations", {
+  trash: (projectId?: string) => request<Conversation[]>(`/api/conversations/trash${projectId ? `?projectId=${projectId}` : ""}`),
+  createConversation: (projectId?: string, options?: { origin?: "root" | "annotation"; sourceNotebookId?: string }) => request<Conversation>("/api/conversations", {
     method: "POST",
-    body: "{}",
+    body: JSON.stringify({ projectId, ...options }),
   }),
   trashConversation: (conversationId: string) =>
     request<void>(`/api/conversations/${conversationId}/trash`, { method: "POST", body: "{}" }),
@@ -110,7 +133,7 @@ async function consumeSse<T>(
 export async function streamChat(
   conversationId: string,
   message: string,
-  answerLength: "short" | "long",
+  answerLength: AnswerLength,
   onEvent: (event: ChatStreamEvent) => void,
   signal?: AbortSignal,
 ): Promise<void> {

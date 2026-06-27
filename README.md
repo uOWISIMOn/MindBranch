@@ -1,5 +1,11 @@
 # MindBranch
 
+## Windows 一键启动
+
+双击项目根目录的 `Start MindBranch.cmd`。它会同时启动后端和 Web 前端，并在服务就绪后自动打开浏览器。首次运行还会自动安装项目依赖并从 `.env.example` 创建 `.env`；关闭启动窗口即可停止两个服务。
+
+如果电脑尚未安装 Node.js，启动器会先通过 Windows Package Manager 安装 Node.js LTS。安装完成后，再双击一次启动器。
+
 MindBranch 是一个本地优先的 AI 阅读与分支对话工作区。它通过 OpenAI Responses API 提供流式回答，让用户在长回答中直接选择文本、记录批注，并把批注立即或分组处理为可继续追问的子会话。
 
 ## MVP 功能
@@ -12,7 +18,7 @@ MindBranch 是一个本地优先的 AI 阅读与分支对话工作区。它通�
 - 可只保存纯高亮，也可输入自由批注
 - 批注显示在对应回答右侧
 - 红、橙、黄、绿、蓝五个显式处理组；蓝色后再次点击回到未分组
-- 立即处理提供 3 秒撤回窗口，生成中可以停止
+- 批注处理会立即请求 API，并可在生成过程中停止
 - 批注回答默认短回答，也可选择中回答或长回答
 - 同组批注合并生成一条子会话，不同颜色分别生成
 - 主工作区与子会话在桌面端左右并排，并采用相同的对话、目录和批注结构
@@ -47,7 +53,6 @@ OPENAI_API_KEY=你的_API_Key
 OPENAI_MODEL=gpt-5.5
 OPENAI_OUTLINE_MODEL=gpt-5.4-mini
 OPENAI_MOCK=false
-ANNOTATION_DELAY_MS=3000
 ```
 
 没有 API Key 时可以设置：
